@@ -37,6 +37,13 @@
 └── LICENSE           # MIT 协议
 ```
 
+## 依赖协议
+
+| 依赖 | 协议 | 版权 |
+|------|------|------|
+| [ArtPlayer](https://github.com/zhw2590582/ArtPlayer) | MIT | © 2017-2026 Harvey Zhao |
+| [hls.js](https://github.com/video-dev/hls.js) | Apache 2.0 | © video-dev |
+
 ## 协议
 
-MIT License
+MIT License — 本项目代码以 MIT 协议开源，包含的第三方库遵循各自的协议条款。
