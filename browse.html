@@ -1,0 +1,645 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>浏览文件 — Everything</title>
+<style>
+  *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+
+  :root {
+    --bg: #0b0e14; --surface: #151a22; --surface2: #1c2330;
+    --border: #252d3a; --text: #e2e8f0; --text2: #8899aa; --text3: #5a6a7a;
+    --accent: #6c8cff; --accent-glow: rgba(108,140,255,0.12);
+    --folder: #e5b84c; --file: #5a8c7a; --drive: #4fc3f7;
+    --radius: 12px;
+  }
+  body {
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+    background: var(--bg); color: var(--text); min-height: 100vh; -webkit-font-smoothing: antialiased;
+  }
+  body::before {
+    content:''; position:fixed; inset:0; pointer-events:none; z-index:0;
+    background: radial-gradient(ellipse 80% 60% at 50% -10%, rgba(108,140,255,0.05), transparent),
+                radial-gradient(ellipse 60% 50% at 80% 80%, rgba(108,140,255,0.02), transparent);
+  }
+  .app { position:relative; z-index:1; max-width:960px; margin:0 auto; padding:24px 20px 60px; }
+
+  /* Top bar */
+  .topbar {
+    display:flex; align-items:center; gap:8px; margin-bottom:20px; flex-wrap:wrap;
+  }
+  .btn {
+    display:inline-flex; align-items:center; gap:6px;
+    padding:8px 14px; border-radius:8px; border:1px solid var(--border);
+    background:var(--surface); color:var(--text); font-size:13px;
+    font-family:inherit; cursor:pointer; transition:0.15s;
+    white-space:nowrap; text-decoration:none; user-select:none;
+  }
+  .btn:hover { background:var(--surface2); border-color:var(--accent); }
+  .btn:disabled { opacity:0.3; cursor:default; }
+  .btn .arr { font-size:16px; line-height:1; }
+
+  .path-bar {
+    flex:1; min-width:200px;
+    display:flex; align-items:center; gap:2px;
+    padding:8px 14px; border-radius:8px; border:1px solid var(--border);
+    background:var(--surface); overflow-x:auto; white-space:nowrap;
+    font-size:13px; scrollbar-width:none;
+  }
+  .path-bar::-webkit-scrollbar { display:none; }
+  .path-bar .crumb {
+    color:var(--accent); cursor:pointer; padding:2px 4px; border-radius:4px;
+    transition:0.1s; flex-shrink:0; user-select:none;
+  }
+  .path-bar .crumb:hover { background:var(--surface2); }
+  .path-bar .sep { color:var(--text3); flex-shrink:0; margin:0 1px; }
+
+  /* Search in folder */
+  .search-row {
+    display:flex; align-items:center; gap:8px; margin-bottom:16px;
+  }
+  .search-row input {
+    flex:1; border:1px solid var(--border); outline:none;
+    background:var(--surface); color:var(--text); font-size:14px;
+    padding:9px 14px; border-radius:8px; font-family:inherit;
+    transition:border-color 0.2s;
+  }
+  .search-row input:focus { border-color:var(--accent); }
+  .search-row input::placeholder { color:var(--text3); }
+
+  /* Stats */
+  .stats {
+    display:flex; align-items:center; justify-content:space-between;
+    margin-bottom:14px; padding:0 4px; font-size:13px; color:var(--text2);
+  }
+  .stats .num { font-weight:600; color:var(--accent); }
+
+  /* List header */
+  .list-header {
+    display:flex; align-items:center; padding:6px 14px;
+    font-size:11px; font-weight:600; color:var(--text3);
+    text-transform:uppercase; letter-spacing:0.5px;
+    border-bottom:1px solid var(--border); margin-bottom:4px; gap:10px;
+  }
+  .list-header .col-chk { width:22px; flex-shrink:0; display:flex; align-items:center; }
+  .list-header .col-chk input { cursor:pointer; accent-color:var(--accent); width:14px; height:14px; }
+  .list-header .col-name { flex:1; }
+  .list-header .col-ext  { width:70px; }
+  .list-header .col-size { width:90px; text-align:right; }
+  .list-header .col-date { width:140px; text-align:right; }
+  .list-header .col-sort {
+    cursor:pointer; user-select:none; transition:color 0.15s;
+  }
+  .list-header .col-sort:hover { color:var(--accent); }
+  .list-header .col-sort.active { color:var(--accent); }
+  .col-sort .arrow { font-size:10px; margin-left:3px; }
+
+  /* Items */
+  .items { list-style:none; display:flex; flex-direction:column; gap:1px; }
+  .item {
+    display:flex; align-items:center; gap:10px;
+    padding:7px 14px; border-radius:8px; cursor:pointer;
+    transition:background 0.15s;
+    text-decoration:none; color:inherit;
+  }
+  .item:visited { color:inherit; }
+  .item:hover { background:var(--surface); color:inherit; }
+  .item.selected { background:rgba(108,140,255,0.08); outline:1px solid rgba(108,140,255,0.2); }
+  .item .i-chk {
+    width:22px; flex-shrink:0; display:flex; align-items:center;
+  }
+  .item .i-chk input { cursor:pointer; accent-color:var(--accent); width:14px; height:14px; pointer-events:auto; }
+  .item .i-icon {
+    width:32px; height:32px; border-radius:7px; font-size:18px;
+    display:flex; align-items:center; justify-content:center;
+    flex-shrink:0; background:var(--surface2);
+  }
+  .item .i-icon.folder { color:var(--folder); }
+  .item .i-icon.file   { color:var(--file); }
+  .item .i-name {
+    flex:1; font-size:14px; font-weight:500;
+    white-space:nowrap; overflow:hidden; text-overflow:ellipsis; min-width:0;
+  }
+  .item .i-ext  { width:70px; font-size:12px; color:var(--text3); flex-shrink:0; text-transform:uppercase; }
+  .item .i-size { width:90px; text-align:right; font-size:13px; color:var(--text2); flex-shrink:0; }
+  .item .i-date { width:140px; text-align:right; font-size:13px; color:var(--text3); flex-shrink:0; }
+
+  /* Floating selection bar */
+  .sel-bar {
+    position:fixed; bottom:20px; left:50%; transform:translateX(-50%);
+    display:flex; align-items:center; gap:12px;
+    background:var(--surface2); border:1px solid var(--accent);
+    border-radius:28px; padding:10px 20px;
+    box-shadow:0 8px 30px rgba(0,0,0,0.6); z-index:100;
+    font-size:13px;
+  }
+  .sel-count { color:var(--accent); font-weight:600; white-space:nowrap; }
+  .btn-dl {
+    background:var(--accent) !important; border-color:var(--accent) !important;
+    color:#fff !important; font-weight:600;
+  }
+  .btn-dl:hover { background:var(--accent2) !important; }
+
+  /* Empty / Loading */
+  .placeholder { text-align:center; padding:60px 20px; }
+  .placeholder .icon { font-size:52px; margin-bottom:12px; opacity:0.35; }
+  .placeholder h3 { font-size:16px; color:var(--text2); font-weight:500; margin-bottom:4px; }
+  .placeholder p { font-size:13px; color:var(--text3); }
+
+  .error-msg {
+    background:rgba(239,68,68,0.08); border:1px solid rgba(239,68,68,0.18);
+    border-radius:var(--radius); padding:12px 16px; margin-bottom:16px;
+    font-size:13px; color:#f87171;
+  }
+  .spinner {
+    display:inline-block; width:22px; height:22px;
+    border:2.5px solid var(--border); border-top-color:var(--accent);
+    border-radius:50%; animation:spin 0.7s linear infinite; margin-bottom:8px;
+  }
+  @keyframes spin { to { transform:rotate(360deg); } }
+
+  @media (max-width:600px) {
+    .app { padding:12px 10px 40px; }
+    .list-header .col-ext  { display:none; }
+    .list-header .col-size { width:60px; }
+    .list-header .col-date { display:none; }
+    .item .i-ext  { display:none; }
+    .item .i-size { width:60px; font-size:11px; }
+    .item .i-date { display:none; }
+  }
+</style>
+</head>
+<body>
+
+<div class="app">
+  <!-- Top bar -->
+  <div class="topbar">
+    <a class="btn" href="index.html" title="回到首页">&#x1F3E0;</a>
+    <button class="btn" id="btnUp" title="上级目录"><span class="arr">&#x2191;</span> 上级</button>
+    <button class="btn" id="btnBack" title="后退"><span class="arr">&#x2190;</span></button>
+    <button class="btn" id="btnFwd" title="前进"><span class="arr">&#x2192;</span></button>
+    <div class="path-bar" id="pathBar"></div>
+  </div>
+
+  <!-- Search -->
+  <div class="search-row">
+    <input id="filterInput" type="text" placeholder="在当前目录中筛选..." spellcheck="false">
+  </div>
+
+  <div id="errorArea"></div>
+  <div id="statsArea"></div>
+
+  <!-- Column header -->
+  <div class="list-header">
+    <span class="col-chk"><input type="checkbox" id="selectAll" title="全选 / 取消"></span>
+    <span class="col-name col-sort active" data-sort="name">名称<span class="arrow">▲</span></span>
+    <span class="col-ext col-sort" data-sort="extension">类型<span class="arrow"></span></span>
+    <span class="col-size col-sort" data-sort="size">大小<span class="arrow"></span></span>
+    <span class="col-date col-sort" data-sort="date_modified">修改日期<span class="arrow"></span></span>
+  </div>
+
+  <div id="itemsArea">
+    <div class="placeholder">
+      <div class="icon">&#x1F4C2;</div>
+      <h3>加载中...</h3>
+    </div>
+  </div>
+
+  <!-- Floating selection bar -->
+  <div class="sel-bar" id="selBar">
+    <span class="sel-count" id="selCount">已选 0 项</span>
+    <button class="btn btn-dl" id="btnDlSel">⬇ 下载选中</button>
+    <button class="btn" id="btnClearSel">✕ 清除</button>
+  </div>
+
+  <div id="paginationArea"></div>
+</div>
+
+<script>
+(function() {
+  'use strict';
+
+  var FETCH_COUNT = 10000;  // fetch this many from API (covers 99% of folders)
+
+  var btnUp    = document.getElementById('btnUp');
+  var btnBack  = document.getElementById('btnBack');
+  var btnFwd   = document.getElementById('btnFwd');
+  var pathBar  = document.getElementById('pathBar');
+  var filterInput = document.getElementById('filterInput');
+  var errorEl  = document.getElementById('errorArea');
+  var statsEl  = document.getElementById('statsArea');
+  var itemsEl  = document.getElementById('itemsArea');
+  var pageEl   = document.getElementById('paginationArea');
+
+  // State
+  var currentPath = '';
+  var items = [];           // all items in current folder
+  var serverTotal = 0;      // real total from API
+  var filtered = [];        // filtered items
+  var filter = '';
+  var sortKey = 'name';     // current sort column
+  var sortAsc  = true;      // ascending?
+  var historyStack = [];
+  var historyIdx = -1;
+  var aborter = null;
+  var filterTimer = null;
+
+  // ---- Parse path from URL ----
+  function getPathFromURL() {
+    var m = window.location.search.match(/[?&]path=([^&]*)/);
+    return m ? decodeURIComponent(m[1]) : 'C:\\';
+  }
+
+  // Ensure path ends with backslash (for folders)
+  function trailSlash(p) {
+    return p.replace(/[\\/]$/, '') + '\\';
+  }
+
+  function noTrailSlash(p) {
+    return p.replace(/[\\/]+$/, '');
+  }
+
+  // Parent path
+  function parentPath(p) {
+    var clean = noTrailSlash(p);
+    // Check if it's a drive root like C:\
+    if (/^[A-Za-z]:\\?$/.test(clean)) return null; // no parent for drive root
+    var idx = clean.lastIndexOf('\\');
+    if (idx <= 2) return clean.substring(0, 2) + '\\'; // back to drive root
+    return clean.substring(0, idx) + '\\';
+  }
+
+  // ---- Icons ----
+  function getIcon(name, type) {
+    if (type === 'folder') return { c: '\u{1F4C1}', cls: 'folder' };
+    var ext = name.split('.').pop().toLowerCase();
+    var map = {
+      jpg:'\u{1F5BC}',jpeg:'\u{1F5BC}',png:'\u{1F5BC}',gif:'\u{1F5BC}',webp:'\u{1F5BC}',svg:'\u{1F5BC}',
+      mp4:'\u{1F3AC}',mkv:'\u{1F3AC}',avi:'\u{1F3AC}',mov:'\u{1F3AC}',
+      mp3:'\u{1F3B5}',wav:'\u{1F3B5}',flac:'\u{1F3B5}',
+      zip:'\u{1F4E6}',rar:'\u{1F4E6}','7z':'\u{1F4E6}',tar:'\u{1F4E6}',gz:'\u{1F4E6}',
+      js:'\u{1F4BB}',ts:'\u{1F4BB}',py:'\u{1F4BB}',java:'\u{1F4BB}',c:'\u{1F4BB}',css:'\u{1F4BB}',
+      pdf:'\u{1F4D5}',doc:'\u{1F4C3}',docx:'\u{1F4C3}',xls:'\u{1F4CA}',xlsx:'\u{1F4CA}',
+      ppt:'\u{1F4CA}',pptx:'\u{1F4CA}',txt:'\u{1F4C4}',exe:'\u{2699}',dll:'\u{2699}',
+    };
+    return map[ext] ? { c: map[ext], cls: 'file' } : { c: '\u{1F4C4}', cls: 'file' };
+  }
+
+  function fmtSize(b) {
+    var n = parseInt(b, 10);
+    if (!n && n !== 0) return '';
+    if (n < 1024) return n + ' B';
+    var u = ['KB','MB','GB','TB'], i = -1, v = n;
+    while (v >= 1024 && i < 3) { v /= 1024; i++; }
+    return v.toFixed(i === 0 ? 0 : 1) + ' ' + u[i];
+  }
+
+  function fmtDate(ft) {
+    var t = parseInt(ft, 10);
+    if (!t) return '';
+    var d = new Date((t / 10000) - 11644473600000);
+    var pad = function(n) { return String(n).padStart(2,'0'); };
+    var time = pad(d.getHours()) + ':' + pad(d.getMinutes());
+    var now = new Date();
+    if (d.toDateString() === now.toDateString()) return '今天 ' + time;
+    var y = new Date(now); y.setDate(y.getDate()-1);
+    if (d.toDateString() === y.toDateString()) return '昨天 ' + time;
+    return d.getFullYear() + '-' + pad(d.getMonth()+1) + '-' + pad(d.getDate()) + ' ' + time;
+  }
+
+  function esc(s) {
+    return String(s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;');
+  }
+
+  function isMediaFile(name) {
+    var ext = name.split('.').pop().toLowerCase();
+    return ['mp4','mkv','webm','avi','mov','flv','wmv','m4v','mpg','mpeg','3gp',
+            'mp3','wav','flac','aac','ogg','wma','m4a','opus','ape','aiff'].indexOf(ext) !== -1;
+  }
+
+  // ---- Path breadcrumb ----
+  function renderBreadcrumb(p) {
+    var clean = noTrailSlash(p);
+    var parts = clean.split('\\').filter(Boolean);
+    if (parts.length === 0) return;
+
+    var html = '';
+    var accum = '';
+    parts.forEach(function(seg, i) {
+      if (i === 0) {
+        accum = seg + ':\\';
+        html += '<span class="crumb" data-path="' + esc(accum) + '">&#x1F4BD; ' + esc(seg) + ':</span>';
+      } else {
+        accum = accum + seg + '\\';
+        html += '<span class="sep">›</span>';
+        html += '<span class="crumb" data-path="' + esc(accum) + '">' + esc(seg) + '</span>';
+      }
+    });
+    pathBar.innerHTML = html;
+
+    // Click handlers
+    pathBar.querySelectorAll('.crumb').forEach(function(el) {
+      el.addEventListener('click', function() {
+        var p_ = el.getAttribute('data-path');
+        navigateTo(p_);
+      });
+    });
+  }
+
+  function updateNavButtons(p) {
+    btnUp.disabled = (parentPath(p) === null);
+    btnBack.disabled = (historyIdx <= 0);
+    btnFwd.disabled = (historyIdx >= historyStack.length - 1);
+  }
+
+  // ---- Navigation ----
+  function navigateTo(p, addToHistory) {
+    if (addToHistory !== false) {
+      // Trim forward history
+      historyStack = historyStack.slice(0, historyIdx + 1);
+      historyStack.push(p);
+      historyIdx = historyStack.length - 1;
+    }
+    currentPath = trailSlash(p);
+    updateNavButtons(currentPath);
+    renderBreadcrumb(currentPath);
+    window.history.replaceState(null, '', '?path=' + encodeURIComponent(noTrailSlash(currentPath)));
+    filter = ''; filterInput.value = '';
+    fetchItems();
+  }
+
+  function goUp() {
+    var pp = parentPath(currentPath);
+    if (pp) navigateTo(pp);
+  }
+
+  function goBack() {
+    if (historyIdx > 0) {
+      historyIdx--;
+      currentPath = trailSlash(historyStack[historyIdx]);
+      updateNavButtons(currentPath);
+      renderBreadcrumb(currentPath);
+      filter = ''; filterInput.value = '';
+      fetchItems(false);
+    }
+  }
+
+  function goForward() {
+    if (historyIdx < historyStack.length - 1) {
+      historyIdx++;
+      currentPath = trailSlash(historyStack[historyIdx]);
+      updateNavButtons(currentPath);
+      renderBreadcrumb(currentPath);
+      filter = ''; filterInput.value = '';
+      fetchItems(false);
+    }
+  }
+
+  // ---- API ----
+  function buildBrowseUrl(p, fil) {
+    // Use parent: search to get direct children; fetch all at once
+    var q = fil ? 'parent:' + p + ' ' + fil : 'parent:' + p;
+    return '/?search=' + encodeURIComponent(q) +
+      '&json=1&count=' + FETCH_COUNT + '&offset=0' +
+      '&path_column=1&size_column=1&date_modified_column=1' +
+      '&sort=' + sortKey + '&ascending=' + (sortAsc ? '1' : '0');
+  }
+
+  function fetchItems(addToHistory) {
+    if (aborter) aborter.abort();
+    var ctrl = new AbortController();
+    aborter = ctrl;
+    clearError();
+
+    itemsEl.innerHTML = '<div class="placeholder"><div class="spinner"></div><div style="margin-top:8px;font-size:13px;color:var(--text3)">加载中...</div></div>';
+    statsEl.innerHTML = ''; pageEl.innerHTML = '';
+
+    fetch(buildBrowseUrl(currentPath), { signal: ctrl.signal })
+      .then(function(r) { if (!r.ok) throw new Error('HTTP ' + r.status); return r.json(); })
+      .then(function(data) {
+        if (ctrl.signal.aborted) return;
+        items = data.results || [];
+        serverTotal = data.totalResults || items.length;
+        applyFilter();
+      })
+      .catch(function(e) {
+        if (e.name === 'AbortError') return;
+        showError(e.message); itemsEl.innerHTML = '';
+      });
+  }
+
+  function applyFilter() {
+    var f = filter.trim().toLowerCase();
+    filtered = f ? items.filter(function(item) {
+      return item.name.toLowerCase().indexOf(f) !== -1;
+    }) : items.slice();
+    renderItems();
+  }
+
+  function renderItems() {
+    clearError();
+    var total = filter ? filtered.length : serverTotal;
+    var note = (!filter && total > FETCH_COUNT) ? ' （仅显示前 ' + FETCH_COUNT.toLocaleString() + ' 项）' : '';
+    statsEl.innerHTML = '<span>共 <span class="num">' + total.toLocaleString() + '</span> 项' + note + '</span>';
+    pageEl.innerHTML = '';
+
+    if (!filtered.length) {
+      itemsEl.innerHTML = '<div class="placeholder"><div class="icon">&#x1F4C1;</div><h3>此文件夹为空</h3><p>没有匹配的项目</p></div>';
+      return;
+    }
+
+    // Folders first, then files; within each group, server sort order is preserved
+    var list = filtered.slice();
+    list.sort(function(a, b) {
+      if (a.type !== b.type) return a.type === 'folder' ? -1 : 1;
+      return 0; // stable — preserves server order within same type
+    });
+
+    var html = '<ul class="items">';
+    list.forEach(function(item) {
+      var ic = getIcon(item.name, item.type);
+      var isMedia = item.type === 'file' && isMediaFile(item.name);
+      var fullPath = (item.path || noTrailSlash(currentPath)) + '\\' + item.name;
+      var dlPath = encodeURI(fullPath.replace(/\\/g, '/')).replace(/^([A-Za-z]):/, '$1%3A');
+
+      var href, target, onClick;
+      if (item.type === 'folder') {
+        href = '?path=' + encodeURIComponent(noTrailSlash(fullPath));
+        target = '';
+        onClick = ' return navigatePath(this.dataset.dir);';
+      } else if (isMedia) {
+        href = 'player.html?file=' + encodeURIComponent(fullPath);
+        target = ' target="_blank"';
+        onClick = '';
+      } else {
+        href = '/' + dlPath;
+        target = '';
+        onClick = '';
+      }
+
+      var ext = item.type === 'folder' ? '' : (item.name.split('.').pop() || '');
+      if (ext.length > 7) ext = ext.substring(0, 6) + '…';
+
+      var dlUrl = '/' + dlPath;
+      html += '<a class="item" href="' + esc(href) + '"' + target +
+        ' data-type="' + item.type + '" data-dir="' + esc(fullPath) + '" data-dl="' + esc(dlUrl) + '"' +
+        (onClick ? ' onclick="' + onClick + '"' : '') + '>' +
+        '<span class="i-chk"><input type="checkbox" class="item-chk" data-file="' + esc(fullPath) + '" data-dl="' + esc(dlUrl) + '" onclick="event.stopPropagation()"></span>' +
+        '<span class="i-icon ' + ic.cls + '">' + ic.c + '</span>' +
+        '<span class="i-name">' + esc(item.name) + (isMedia ? ' <span style="font-size:11px;opacity:0.6;">▶</span>' : '') + '</span>' +
+        '<span class="i-ext">' + (ext ? '.' + esc(ext) : '') + '</span>' +
+        '<span class="i-size">' + (item.type === 'file' && item.size ? fmtSize(item.size) : '') + '</span>' +
+        '<span class="i-date">' + (item.date_modified ? fmtDate(item.date_modified) : '') + '</span>' +
+      '</a>';
+    });
+    html += '</ul>';
+    itemsEl.innerHTML = html;
+  }
+
+  function showError(msg) { errorEl.innerHTML = '<div class="error-msg">⚠ ' + esc(msg) + '</div>'; }
+  function clearError() { errorEl.innerHTML = ''; }
+
+  // ---- Events ----
+  btnUp.addEventListener('click', goUp);
+  btnBack.addEventListener('click', goBack);
+  btnFwd.addEventListener('click', goForward);
+
+  // Sort headers
+  document.querySelectorAll('.col-sort').forEach(function(hdr) {
+    hdr.addEventListener('click', function() {
+      var col = hdr.getAttribute('data-sort');
+      if (sortKey === col) {
+        sortAsc = !sortAsc;
+      } else {
+        sortKey = col;
+        sortAsc = true;
+      }
+      updateSortHeaders();
+      fetchItems();
+    });
+  });
+
+  function updateSortHeaders() {
+    document.querySelectorAll('.col-sort').forEach(function(h) {
+      var col = h.getAttribute('data-sort');
+      h.classList.toggle('active', col === sortKey);
+      var arrow = h.querySelector('.arrow');
+      arrow.textContent = col === sortKey ? (sortAsc ? '▲' : '▼') : '';
+    });
+  }
+
+  // ---- Multi-select ----
+  var selBar   = document.getElementById('selBar');
+  var selCount = document.getElementById('selCount');
+  var selAll   = document.getElementById('selectAll');
+
+  function getChecked() {
+    return itemsEl.querySelectorAll('.item-chk:checked');
+  }
+
+  function updateSelBar() {
+    var checked = getChecked();
+    var n = checked.length;
+    selBar.style.display = n > 0 ? 'flex' : 'none';
+    selCount.textContent = '已选 ' + n + ' 项';
+    selAll.checked = n > 0 && n === itemsEl.querySelectorAll('.item-chk').length;
+    selAll.indeterminate = n > 0 && n < itemsEl.querySelectorAll('.item-chk').length;
+  }
+
+  selAll.addEventListener('change', function() {
+    var c = selAll.checked;
+    itemsEl.querySelectorAll('.item-chk').forEach(function(cb) { cb.checked = c; });
+    itemsEl.querySelectorAll('.item').forEach(function(el) { el.classList.toggle('selected', c); });
+    updateSelBar();
+  });
+
+  itemsEl.addEventListener('change', function(e) {
+    if (e.target.classList.contains('item-chk')) {
+      e.target.closest('.item').classList.toggle('selected', e.target.checked);
+      updateSelBar();
+    }
+  });
+
+  document.getElementById('btnClearSel').addEventListener('click', function() {
+    itemsEl.querySelectorAll('.item-chk').forEach(function(cb) { cb.checked = false; });
+    itemsEl.querySelectorAll('.item').forEach(function(el) { el.classList.remove('selected'); });
+    updateSelBar();
+  });
+
+  document.getElementById('btnDlSel').addEventListener('click', function() {
+    var urls = [];
+    getChecked().forEach(function(cb) { urls.push(cb.getAttribute('data-dl')); });
+    downloadSeq(urls, 0);
+  });
+
+  function downloadSeq(urls, i) {
+    if (i >= urls.length) return;
+    var w = window.open(urls[i], '_blank');
+    // Slight delay between downloads to avoid browser throttling
+    if (i < urls.length - 1) {
+      setTimeout(function() { downloadSeq(urls, i + 1); }, 300);
+    }
+  }
+
+  // Ctrl+A select all
+  window.addEventListener('keydown', function(e) {
+    if (e.ctrlKey && e.key === 'a' && document.activeElement === filterInput) {
+      // Let Ctrl+A work normally in filter input
+      return;
+    }
+    if (e.ctrlKey && e.key === 'a' && document.activeElement !== filterInput) {
+      e.preventDefault();
+      selAll.checked = true;
+      itemsEl.querySelectorAll('.item-chk').forEach(function(cb) { cb.checked = true; });
+      itemsEl.querySelectorAll('.item').forEach(function(el) { el.classList.add('selected'); });
+      updateSelBar();
+    }
+    // Escape clear selection
+    if (e.key === 'Escape') {
+      if (selBar.style.display !== 'none') {
+        document.getElementById('btnClearSel').click();
+      }
+    }
+  });
+
+  filterInput.addEventListener('input', function() {
+    clearTimeout(filterTimer);
+    filterTimer = setTimeout(function() {
+      filter = filterInput.value;
+      applyFilter();
+    }, 200);
+  });
+
+  // Keyboard shortcuts
+  window.addEventListener('keydown', function(e) {
+    if (e.key === 'Backspace' && document.activeElement === document.body) {
+      e.preventDefault(); goUp();
+    }
+    // Alt+Left = back, Alt+Right = forward
+    if (e.altKey && e.key === 'ArrowLeft') { e.preventDefault(); goBack(); }
+    if (e.altKey && e.key === 'ArrowRight') { e.preventDefault(); goForward(); }
+    // Ctrl+K = focus filter
+    if ((e.ctrlKey || e.metaKey) && e.key === 'k') { e.preventDefault(); filterInput.focus(); filterInput.select(); }
+    // Escape = clear filter
+    if (e.key === 'Escape' && document.activeElement === filterInput) { filterInput.value = ''; filter = ''; applyFilter(); }
+  });
+
+  // ---- Init ----
+  var initPath = getPathFromURL();
+  currentPath = trailSlash(initPath);
+  historyStack = [currentPath];
+  historyIdx = 0;
+  renderBreadcrumb(currentPath);
+  updateNavButtons(currentPath);
+  fetchItems();
+
+  // Expose for <a> onclick
+  window.navigatePath = function(p) {
+    navigateTo(p);
+    return false;
+  };
+})();
+</script>
+</body>
+</html>

@@ -1,0 +1,498 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>播放器 — Everything</title>
+<link rel="stylesheet" href="artplayer.css">
+<style>
+  *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+
+  :root {
+    --bg: #0b0e14; --surface: #151a22; --surface2: #1c2330;
+    --border: #252d3a; --text: #e2e8f0; --text2: #8899aa; --text3: #5a6a7a;
+    --accent: #6c8cff; --radius: 8px;
+  }
+  body {
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+    background: var(--bg); color: var(--text); min-height: 100vh; -webkit-font-smoothing: antialiased;
+  }
+
+  .app { max-width: 1100px; margin: 0 auto; padding: 16px 20px 40px; }
+
+  /* Top bar */
+  .topbar {
+    display:flex; align-items:center; gap:12px; margin-bottom:16px; flex-wrap:wrap;
+  }
+  .topbar .title {
+    font-size:15px; font-weight:600; white-space:nowrap; overflow:hidden;
+    text-overflow:ellipsis; flex:1; min-width:0;
+  }
+  .btn {
+    display:inline-flex; align-items:center; gap:4px;
+    padding:7px 14px; border-radius:7px; border:1px solid var(--border);
+    background:var(--surface); color:var(--text); font-size:13px;
+    font-family:inherit; cursor:pointer; transition:0.15s;
+    white-space:nowrap; text-decoration:none; user-select:none;
+  }
+  .btn:hover { background:var(--surface2); border-color:var(--accent); }
+
+  /* Player container */
+  .player-wrap {
+    position:relative; background:#000; border-radius:12px; overflow:hidden;
+    box-shadow:0 8px 40px rgba(0,0,0,0.6); margin-bottom:16px;
+    aspect-ratio:16/9; min-height:360px;
+  }
+  .player-wrap.audio-mode {
+    aspect-ratio:auto; min-height:auto;
+    background:var(--surface); border:1px solid var(--border);
+    display:flex; align-items:center; justify-content:center;
+  }
+  #artplayer { width:100%; height:100%; }
+  .player-wrap.audio-mode #artplayer { height:100px; }
+
+  /* Audio visualizer */
+  .audio-visual {
+    display:none; padding:40px 60px; text-align:center; width:100%;
+  }
+  .audio-visual .av-cover {
+    width:180px; height:180px; border-radius:12px; margin:0 auto 20px;
+    background:var(--surface2); display:flex; align-items:center; justify-content:center;
+    font-size:72px; color:var(--accent);
+  }
+  .audio-visual .av-title { font-size:18px; font-weight:600; margin-bottom:4px; }
+  .audio-visual .av-artist { font-size:13px; color:var(--text3); }
+
+  /* Info panel */
+  .info-panel {
+    background:var(--surface); border:1px solid var(--border);
+    border-radius:var(--radius); padding:16px;
+    display:flex; flex-wrap:wrap; gap:12px 32px;
+    font-size:13px; margin-bottom:12px;
+  }
+  .info-panel .info-item { display:flex; gap:6px; }
+  .info-panel .info-label { color:var(--text3); }
+  .info-panel .info-value { color:var(--text2); max-width:300px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+
+  /* Subtitle section */
+  .section-title {
+    font-size:12px; font-weight:600; color:var(--text3); text-transform:uppercase;
+    letter-spacing:0.5px; margin-bottom:8px;
+  }
+  .sub-list { display:flex; flex-wrap:wrap; gap:6px; margin-bottom:16px; }
+  .sub-tag {
+    padding:5px 12px; border-radius:15px; font-size:12px;
+    background:var(--surface); border:1px solid var(--border);
+    color:var(--text2); cursor:pointer; transition:0.15s; user-select:none;
+  }
+  .sub-tag:hover { border-color:var(--accent); color:var(--text); }
+  .sub-tag.active { border-color:var(--accent); background:var(--accent); color:#fff; }
+  .no-subs { font-size:12px; color:var(--text3); padding:8px 0; }
+
+  /* Playlist */
+  .playlist { list-style:none; display:flex; flex-direction:column; gap:1px; }
+  .playlist .pl-item {
+    display:flex; align-items:center; gap:10px; padding:7px 10px;
+    border-radius:6px; cursor:pointer; transition:background 0.15s;
+    font-size:13px; opacity:0.7;
+  }
+  .pl-item:hover { background:var(--surface); opacity:1; }
+  .pl-item.current { opacity:1; color:var(--accent); background:var(--surface); }
+  .pl-item .pl-icon { font-size:16px; width:24px; text-align:center; flex-shrink:0; }
+  .pl-item .pl-name { flex:1; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+  .pl-item .pl-size { color:var(--text3); font-size:12px; flex-shrink:0; }
+
+  .error-msg {
+    background:rgba(239,68,68,0.08); border:1px solid rgba(239,68,68,0.18);
+    border-radius:8px; padding:12px 16px; margin-bottom:16px;
+    font-size:13px; color:#f87171;
+  }
+
+  @media (max-width:600px) {
+    .app { padding:8px 8px 30px; }
+    .player-wrap { border-radius:8px; min-height:220px; }
+    .info-panel { gap:6px 16px; padding:10px; }
+    .audio-visual .av-cover { width:120px; height:120px; font-size:48px; }
+  }
+</style>
+</head>
+<body>
+
+<div class="app">
+  <div class="topbar">
+    <a class="btn" href="index.html">&#x1F3E0; 首页</a>
+    <a class="btn" id="btnBack" href="index.html">&#x2190; 返回目录</a>
+    <a class="btn" id="btnDownload" style="display:none" href="#">&#x2B07; 下载</a>
+    <span class="title" id="fileName">加载中...</span>
+  </div>
+
+  <div class="player-wrap" id="playerWrap">
+    <div id="artplayer"></div>
+  </div>
+  <div class="audio-visual" id="audioVisual">
+    <div class="av-cover">&#x1F3B5;</div>
+    <div class="av-title" id="avTitle"></div>
+    <div class="av-artist" id="avArtist"></div>
+  </div>
+
+  <div id="errorArea"></div>
+
+  <div class="info-panel" id="infoPanel"></div>
+
+  <div id="subtitleSection">
+    <div class="section-title">&#x1F4DD; 字幕</div>
+    <div class="sub-list" id="subList"><span class="no-subs">检测中...</span></div>
+  </div>
+
+  <div>
+    <div class="section-title">&#x1F4C2; 同目录媒体文件</div>
+    <ul class="playlist" id="playlist"><li class="pl-item"><span class="pl-name">加载中...</span></li></ul>
+  </div>
+</div>
+
+<script src="artplayer.js"></script>
+<script src="hls.min.js"></script>
+<script>
+(function() {
+  'use strict';
+
+  var filePath = '';
+  var fileName = '';
+  var fileDir = '';
+  var fileBase = '';
+  var isAudio = false;
+
+  // Parse URL
+  function getFilePath() {
+    var m = window.location.search.match(/[?&]file=([^&]*)/);
+    return m ? decodeURIComponent(m[1]) : null;
+  }
+
+  function fileUrl(p) {
+    // C:\path\to\file → /C%3A/path/to/file
+    var s = encodeURI(p.replace(/\\/g, '/'));
+    s = s.replace(/^([A-Za-z]):/, '$1%3A');
+    return '/' + s;
+  }
+
+  function esc(s) {
+    return String(s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;');
+  }
+
+  function fmtSize(b) {
+    var n = parseInt(b, 10);
+    if (!n && n !== 0) return '';
+    if (n < 1024) return n + ' B';
+    var u = ['KB','MB','GB','TB'], i = -1, v = n;
+    while (v >= 1024 && i < 3) { v /= 1024; i++; }
+    return v.toFixed(i === 0 ? 0 : 1) + ' ' + u[i];
+  }
+
+  function fmtDate(ft) {
+    var t = parseInt(ft, 10);
+    if (!t) return '';
+    var d = new Date((t / 10000) - 11644473600000);
+    var pad = function(n) { return String(n).padStart(2,'0'); };
+    return d.getFullYear() + '-' + pad(d.getMonth()+1) + '-' + pad(d.getDate()) + ' ' + pad(d.getHours()) + ':' + pad(d.getMinutes());
+  }
+
+  // ---- Detect file type ----
+  function isMediaFile(name) {
+    var ext = name.split('.').pop().toLowerCase();
+    var media = ['mp4','mkv','webm','avi','mov','flv','wmv','m4v','mpg','mpeg','3gp',
+                 'mp3','wav','flac','aac','ogg','wma','m4a','opus','ape','aiff'];
+    return media.indexOf(ext) !== -1;
+  }
+
+  function isSubFile(name) {
+    var ext = name.split('.').pop().toLowerCase();
+    return ['srt','ass','ssa','vtt','sub','smi'].indexOf(ext) !== -1;
+  }
+
+  function isVideoFile(name) {
+    var ext = name.split('.').pop().toLowerCase();
+    return ['mp4','mkv','webm','avi','mov','flv','wmv','m4v','mpg','mpeg','3gp'].indexOf(ext) !== -1;
+  }
+
+  // ---- API helpers ----
+  function searchAPI(q, count) {
+    return fetch('/?search=' + encodeURIComponent(q) +
+      '&json=1&count=' + (count || 200) + '&path_column=1&size_column=1&date_modified_column=1&sort=name-ascending')
+      .then(function(r) { if (!r.ok) throw new Error('HTTP ' + r.status); return r.json(); });
+  }
+
+  // ---- Subtitle detection ----
+  function findSubtitles() {
+    var subsPromise = searchAPI('parent:' + fileDir + ' "' + fileBase + '*"', 50)
+      .then(function(data) {
+        var subs = (data.results || []).filter(function(r) {
+          return r.name !== fileName && isSubFile(r.name) && r.type === 'file';
+        });
+        return subs;
+      })
+      .catch(function() { return []; });
+
+    var otherSubsPromise = searchAPI('parent:' + fileDir + ' regex:\\.(srt|ass|ssa|vtt|sub|smi)$', 50)
+      .then(function(data) {
+        return (data.results || []).filter(function(r) {
+          return r.type === 'file';
+        });
+      })
+      .catch(function() { return []; });
+
+    return Promise.all([subsPromise, otherSubsPromise]).then(function(results) {
+      var matched = results[0];
+      var all = results[1];
+
+      // Deduplicate
+      var seen = {};
+      var subs = [];
+      matched.forEach(function(s) { seen[s.name] = true; subs.push(s); });
+      all.forEach(function(s) {
+        if (!seen[s.name]) { seen[s.name] = true; subs.push(s); }
+      });
+      return subs;
+    });
+  }
+
+  function renderSubtitles(subs) {
+    var container = document.getElementById('subList');
+    if (!subs.length) {
+      container.innerHTML = '<span class="no-subs">未找到字幕文件</span>';
+      return;
+    }
+
+    // Score: prefer same base name > zh > en > others
+    function score(sub) {
+      var s = 0;
+      var name = sub.name.toLowerCase();
+      if (name.indexOf(fileBase.toLowerCase()) === 0) s += 100;
+      if (/[.\-_](zh|chs|cht|chi|cn|sc)/i.test(name)) s += 50;
+      else if (/[.\-_](en|eng)/i.test(name)) s += 30;
+      if (/\.srt$/i.test(name)) s += 5;
+      return s;
+    }
+    subs.sort(function(a, b) { return score(b) - score(a); });
+    var best = subs[0];
+    var bestPath = best.path + '\' + best.name;
+
+    var html = '<span class="sub-tag" data-sub="">无字幕</span>';
+    subs.forEach(function(sub) {
+      var sp = sub.path + '\' + sub.name;
+      var isBest = sp === bestPath;
+      html += '<span class="sub-tag' + (isBest ? ' active' : '') + '" data-sub="' + esc(sp) + '">' +
+        esc(sub.name) + (isBest ? ' ✓' : '') + '</span>';
+    });
+    container.innerHTML = html;
+
+    // Auto-load best matching subtitle
+    if (window._art && bestPath) {
+      window._art.subtitle.switch(fileUrl(bestPath), { type: 'auto' });
+    }
+
+    // Click handlers
+    container.querySelectorAll('.sub-tag').forEach(function(tag) {
+      tag.addEventListener('click', function() {
+        container.querySelectorAll('.sub-tag').forEach(function(t) { t.classList.remove('active'); });
+        tag.classList.add('active');
+        var sp = tag.getAttribute('data-sub');
+        if (sp && window._art) {
+          window._art.subtitle.switch(fileUrl(sp), { type: 'auto' });
+        } else if (window._art) {
+          window._art.subtitle.show = false;
+        }
+      });
+    });
+  }
+
+  // ---- Media in same folder ----
+  function findSiblingMedia() {
+    return searchAPI('parent:' + fileDir + ' regex:\\.(mp4|mkv|avi|mov|webm|flv|wmv|m4v|mpg|mpeg|mp3|wav|flac|aac|ogg|wma|m4a)$', 200)
+      .then(function(data) {
+        return (data.results || []).filter(function(r) {
+          return r.type === 'file';
+        });
+      })
+      .catch(function() { return []; });
+  }
+
+  function renderPlaylist(media) {
+    var container = document.getElementById('playlist');
+    if (!media.length) {
+      container.innerHTML = '<li class="pl-item"><span class="pl-name">无其他媒体文件</span></li>';
+      return;
+    }
+
+    var html = '';
+    media.forEach(function(m) {
+      var fullPath = m.path + '\\' + m.name;
+      var isCurrent = (fullPath === filePath);
+      var icon = isVideoFile(m.name) ? '\u{1F3AC}' : '\u{1F3B5}';
+      html += '<li class="pl-item' + (isCurrent ? ' current' : '') + '" data-file="' + esc(fullPath) + '">' +
+        '<span class="pl-icon">' + icon + '</span>' +
+        '<span class="pl-name">' + esc(m.name) + '</span>' +
+        '<span class="pl-size">' + (m.size ? fmtSize(m.size) : '') + '</span>' +
+      '</li>';
+    });
+    container.innerHTML = html;
+
+    container.querySelectorAll('.pl-item').forEach(function(item) {
+      item.addEventListener('click', function() {
+        var f = item.getAttribute('data-file');
+        if (f && f !== filePath) {
+          window.location.href = 'player.html?file=' + encodeURIComponent(f);
+        }
+      });
+    });
+  }
+
+  // ---- File info ----
+  function renderInfo(data) {
+    var r = data.results ? data.results[0] : null;
+    if (!r) {
+      document.getElementById('infoPanel').innerHTML = '<span style="color:var(--text3)">暂无文件信息</span>';
+      return;
+    }
+    document.getElementById('infoPanel').innerHTML =
+      '<div class="info-item"><span class="info-label">路径</span><span class="info-value">' + esc(r.path) + '</span></div>' +
+      '<div class="info-item"><span class="info-label">大小</span><span class="info-value">' + fmtSize(r.size) + '</span></div>' +
+      '<div class="info-item"><span class="info-label">修改日期</span><span class="info-value">' + fmtDate(r.date_modified) + '</span></div>';
+  }
+
+  // ---- Player init ----
+  function initPlayer() {
+    var container = document.getElementById('artplayer');
+
+    var option = {
+      container: container,
+      url: fileUrl(filePath),
+      title: fileName,
+      poster: '',
+      volume: 0.7,
+      isLive: false,
+      muted: false,
+      autoplay: false,
+      autoSize: true,
+      autoMini: true,
+      loop: false,
+      flip: true,
+      playbackRate: true,
+      aspectRatio: true,
+      setting: true,
+      hotkey: true,
+      pip: true,
+      mutex: true,
+      backdrop: true,
+      fullscreen: true,
+      fullscreenWeb: true,
+      subtitleOffset: true,
+      miniProgressBar: true,
+      playsInline: true,
+      lock: true,
+      fastForward: true,
+      autoPlayback: false,
+      autoOrientation: true,
+      airplay: true,
+      theme: '#6c8cff',
+      lang: 'zh-cn',
+      moreVideoAttr: {
+        crossOrigin: 'anonymous',
+        preload: 'metadata',
+      },
+      icons: {
+        loading: '<div class="art-loading"></div>',
+        state: '',
+      },
+      settings: [
+        { html: '播放速度', selector: [
+          { html: '0.5x', value: 0.5 }, { html: '0.75x', value: 0.75 },
+          { html: '正常', value: 1.0, default: true }, { html: '1.25x', value: 1.25 },
+          { html: '1.5x', value: 1.5 }, { html: '2x', value: 2.0 },
+        ]},
+        { html: '字幕样式', selector: [
+          { html: '默认', value: 'default', default: true },
+          { html: '大号', value: 'large' },
+          { html: '超大', value: 'xlarge' },
+        ]},
+      ],
+      customType: {
+        m3u8: function(video, url) {
+          if (window.Hls && Hls.isSupported()) {
+            var hls = new Hls();
+            hls.loadSource(url);
+            hls.attachMedia(video);
+          } else if (video.canPlayType('application/vnd.apple.mpegurl')) {
+            video.src = url;
+          }
+        },
+      },
+    };
+
+    // eslint-disable-next-line no-undef
+    var art = new Artplayer(option);
+    window._art = art;
+
+    art.on('ready', function() {
+      console.log('Player ready:', fileName);
+    });
+
+    art.on('error', function(err) {
+      console.error('Player error:', err);
+      showError('播放出错: ' + (err.message || '无法加载媒体文件'));
+    });
+
+    // Handle subtitle style changes
+    art.on('artplayerPluginSubtitle:set', function(sub) {
+      // subtitle switched
+    });
+  }
+
+  function showError(msg) {
+    document.getElementById('errorArea').innerHTML = '<div class="error-msg">⚠ ' + esc(msg) + '</div>';
+  }
+
+  // ---- Main ----
+  filePath = getFilePath();
+  if (!filePath) {
+    document.getElementById('playerWrap').innerHTML =
+      '<div style="display:flex;align-items:center;justify-content:center;height:100%;color:var(--text3)">' +
+      '<p>未指定文件。请在浏览页面点击媒体文件打开。</p></div>';
+    document.getElementById('playlist').innerHTML = '';
+    document.getElementById('subtitleSection').style.display = 'none';
+  } else {
+    fileName = filePath.split('\\').pop();
+    fileDir = filePath.substring(0, filePath.lastIndexOf('\\'));
+    fileBase = fileName.replace(/\.[^.]+$/, '');
+    isAudio = !isVideoFile(fileName);
+
+    document.getElementById('fileName').textContent = fileName;
+    document.title = fileName + ' — 播放器';
+    document.getElementById('btnBack').href = 'browse.html?path=' + encodeURIComponent(fileDir);
+    document.getElementById('btnDownload').style.display = '';
+    document.getElementById('btnDownload').href = fileUrl(filePath);
+
+    if (isAudio) {
+      document.getElementById('playerWrap').classList.add('audio-mode');
+      document.getElementById('audioVisual').style.display = 'block';
+      document.getElementById('avTitle').textContent = fileBase;
+      document.getElementById('avArtist').textContent = fileDir;
+    }
+
+    // Init player
+    initPlayer();
+
+    // Load info
+    searchAPI('"' + filePath + '"', 1)
+      .then(renderInfo)
+      .catch(function() {});
+
+    // Load subtitles
+    findSubtitles().then(renderSubtitles);
+
+    // Load sibling media
+    findSiblingMedia().then(renderPlaylist);
+  }
+})();
+</script>
+</body>
+</html>

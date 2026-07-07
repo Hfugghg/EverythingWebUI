@@ -1,0 +1,414 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Everything Search</title>
+<style>
+  *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+
+  :root {
+    --bg: #0b0e14; --surface: #151a22; --surface2: #1c2330;
+    --border: #252d3a; --text: #e2e8f0; --text2: #8899aa; --text3: #5a6a7a;
+    --accent: #6c8cff; --accent-glow: rgba(108,140,255,0.12);
+    --folder: #e5b84c; --file: #5a8c7a; --drive: #4fc3f7;
+    --radius: 12px;
+  }
+  body {
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+    background: var(--bg); color: var(--text); min-height: 100vh; -webkit-font-smoothing: antialiased;
+  }
+  body::before {
+    content:''; position:fixed; inset:0; pointer-events:none; z-index:0;
+    background: radial-gradient(ellipse 80% 60% at 50% -10%, rgba(108,140,255,0.05), transparent),
+                radial-gradient(ellipse 60% 50% at 80% 80%, rgba(108,140,255,0.02), transparent);
+  }
+  .app { position:relative; z-index:1; max-width:900px; margin:0 auto; padding:40px 20px 80px; }
+
+  /* Hero */
+  .hero { text-align:center; margin-bottom:32px; }
+  .hero h1 { font-size:28px; font-weight:700; letter-spacing:-0.5px; }
+  .hero .sub { font-size:13px; color:var(--text3); margin-top:4px; }
+
+  /* Search */
+  .search-bar {
+    display:flex; align-items:center; gap:10px;
+    background:var(--surface); border:1.5px solid var(--border);
+    border-radius:var(--radius); padding:0 16px; margin-bottom:28px;
+    transition:border-color 0.2s, box-shadow 0.2s;
+    box-shadow:0 1px 3px rgba(0,0,0,0.3);
+  }
+  .search-bar:focus-within {
+    border-color:var(--accent);
+    box-shadow:0 0 0 3px var(--accent-glow), 0 4px 20px rgba(0,0,0,0.4);
+  }
+  .search-bar input {
+    flex:1; border:none; outline:none; background:transparent; color:var(--text);
+    font-size:16px; padding:14px 0; font-family:inherit;
+  }
+  .search-bar input::placeholder { color:var(--text3); }
+  .s-icon { color:var(--text3); font-size:17px; flex-shrink:0; }
+
+  /* Section title */
+  .section-title {
+    display:flex; align-items:center; gap:8px;
+    font-size:13px; font-weight:600; color:var(--text2);
+    text-transform:uppercase; letter-spacing:0.5px;
+    margin-bottom:12px; padding:0 4px;
+  }
+  .section-title::after { content:''; flex:1; height:1px; background:var(--border); }
+
+  /* Drive grid */
+  .drives { display:grid; grid-template-columns:repeat(auto-fill, minmax(130px,1fr)); gap:8px; margin-bottom:32px; }
+  .drive-card {
+    display:flex; align-items:center; gap:10px; padding:14px 16px;
+    background:var(--surface); border:1px solid var(--border); border-radius:10px;
+    cursor:pointer; transition:0.15s; text-decoration:none; color:inherit;
+    position:relative; overflow:hidden;
+  }
+  .drive-card:hover { background:var(--surface2); border-color:var(--accent); transform:translateY(-1px); }
+  .drive-card .d-icon {
+    font-size:28px; width:42px; height:42px; border-radius:10px;
+    display:flex; align-items:center; justify-content:center; flex-shrink:0;
+    background:rgba(79,195,247,0.1); color:var(--drive);
+  }
+  .drive-card .d-info { min-width:0; }
+  .drive-card .d-label { font-size:14px; font-weight:600; }
+  .drive-card .d-desc { font-size:11px; color:var(--text3); }
+  .drive-card .d-bar {
+    position:absolute; bottom:0; left:0; height:3px;
+    background:var(--drive); opacity:0.6; border-radius:0 2px 0 0;
+    transition:width 0.3s;
+  }
+  .drive-card.loading { opacity:0.5; pointer-events:none; }
+
+  /* Stats */
+  .stats {
+    display:flex; align-items:center; justify-content:space-between;
+    margin-bottom:16px; padding:0 4px; font-size:13px; color:var(--text2);
+  }
+  .stats .num { font-weight:600; color:var(--accent); }
+
+  /* Results */
+  .results { list-style:none; display:flex; flex-direction:column; gap:2px; }
+  .result-item {
+    display:flex; align-items:center; gap:12px;
+    padding:10px 14px; border-radius:10px; cursor:pointer;
+    transition:background 0.15s; text-decoration:none; color:inherit;
+  }
+  .result-item:hover { background:var(--surface); }
+  .r-icon {
+    width:36px; height:36px; border-radius:8px; font-size:20px;
+    display:flex; align-items:center; justify-content:center;
+    flex-shrink:0; background:var(--surface2);
+  }
+  .r-icon.folder { color:var(--folder); }
+  .r-icon.file   { color:var(--file); }
+  .r-info { flex:1; min-width:0; }
+  .r-name { font-size:14px; font-weight:500; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+  .r-path { font-size:12px; color:var(--text3); white-space:nowrap; overflow:hidden; text-overflow:ellipsis; margin-top:1px; }
+  .r-path .sep { color:var(--border); margin:0 2px; }
+  .r-meta { flex-shrink:0; text-align:right; font-size:12px; display:flex; flex-direction:column; gap:2px; }
+  .r-size { color:var(--text2); }
+  .r-date { color:var(--text3); }
+
+  /* Placeholder */
+  .placeholder { text-align:center; padding:60px 20px; }
+  .placeholder .icon { font-size:52px; margin-bottom:12px; opacity:0.35; }
+  .placeholder h3 { font-size:16px; color:var(--text2); font-weight:500; margin-bottom:4px; }
+  .placeholder p { font-size:13px; color:var(--text3); }
+
+  .error-msg {
+    background:rgba(239,68,68,0.08); border:1px solid rgba(239,68,68,0.18);
+    border-radius:var(--radius); padding:12px 16px; margin-bottom:16px;
+    font-size:13px; color:#f87171;
+  }
+  .spinner {
+    display:inline-block; width:22px; height:22px;
+    border:2.5px solid var(--border); border-top-color:var(--accent);
+    border-radius:50%; animation:spin 0.7s linear infinite; margin-bottom:8px;
+  }
+  @keyframes spin { to { transform:rotate(360deg); } }
+
+  .pagination {
+    display:flex; align-items:center; justify-content:center; gap:8px; margin-top:24px;
+  }
+  .pagination button {
+    padding:8px 16px; border-radius:8px; border:1px solid var(--border);
+    background:var(--surface); color:var(--text); font-size:13px;
+    font-family:inherit; cursor:pointer; transition:0.15s;
+  }
+  .pagination button:hover:not(:disabled) { background:var(--surface2); border-color:var(--accent); }
+  .pagination button:disabled { opacity:0.3; cursor:default; }
+  .pagination .page-num { font-size:13px; color:var(--text3); min-width:80px; text-align:center; }
+
+  @media (max-width:600px) {
+    .app { padding:20px 12px 60px; }
+    .hero h1 { font-size:22px; }
+    .drives { grid-template-columns:repeat(auto-fill, minmax(100px,1fr)); }
+  }
+</style>
+</head>
+<body>
+
+<div class="app">
+  <div class="hero">
+    <div style="font-size:44px;margin-bottom:6px">&#x1F50E;</div>
+    <h1>Everything</h1>
+    <div class="sub">即时文件搜索 &amp; 浏览</div>
+  </div>
+
+  <div class="search-bar">
+    <span class="s-icon" id="sIcon">&#x1F50D;</span>
+    <input id="sInput" type="text" placeholder="搜索文件..." autofocus spellcheck="false">
+  </div>
+
+  <div id="driveSection">
+    <div class="section-title">&#x1F4BE; 磁盘</div>
+    <div class="drives" id="driveList">
+      <div class="drive-card loading"><div class="d-icon">&#x1F4BD;</div><div class="d-info"><div class="d-label">检测中...</div></div></div>
+    </div>
+  </div>
+
+  <div id="errorArea"></div>
+  <div id="statsArea"></div>
+  <div id="resultsArea"></div>
+  <div id="paginationArea"></div>
+</div>
+
+<script>
+(function() {
+  'use strict';
+  var input = document.getElementById('sInput');
+  var sIcon = document.getElementById('sIcon');
+  var driveList = document.getElementById('driveList');
+  var driveSection = document.getElementById('driveSection');
+  var errorEl = document.getElementById('errorArea');
+  var statsEl = document.getElementById('statsArea');
+  var listEl = document.getElementById('resultsArea');
+  var pageEl = document.getElementById('paginationArea');
+
+  var PER_PAGE = 32;
+  var searchQuery = '', searchOffset = 0, searchTotal = 0;
+  var searchTimer = null, aborter = null, lastVal = '';
+  var isSearching = false;
+
+  // ---- Icons ----
+  function getIcon(name, type) {
+    if (type === 'folder') return { c: '\u{1F4C1}', cls: 'folder' };
+    var ext = name.split('.').pop().toLowerCase();
+    var map = {
+      jpg:'\u{1F5BC}',jpeg:'\u{1F5BC}',png:'\u{1F5BC}',gif:'\u{1F5BC}',webp:'\u{1F5BC}',svg:'\u{1F5BC}',bmp:'\u{1F5BC}',
+      mp4:'\u{1F3AC}',mkv:'\u{1F3AC}',avi:'\u{1F3AC}',mov:'\u{1F3AC}',
+      mp3:'\u{1F3B5}',wav:'\u{1F3B5}',flac:'\u{1F3B5}',
+      zip:'\u{1F4E6}',rar:'\u{1F4E6}','7z':'\u{1F4E6}',tar:'\u{1F4E6}',gz:'\u{1F4E6}',
+      js:'\u{1F4BB}',ts:'\u{1F4BB}',py:'\u{1F4BB}',java:'\u{1F4BB}',c:'\u{1F4BB}',css:'\u{1F4BB}',
+      pdf:'\u{1F4D5}',
+    };
+    return map[ext] ? { c: map[ext], cls: 'file' } : { c: '\u{1F4C4}', cls: 'file' };
+  }
+
+  function fmtSize(b) {
+    var n = parseInt(b, 10);
+    if (!n && n !== 0) return '';
+    if (n < 1024) return n + ' B';
+    var u = ['KB','MB','GB','TB'], i = -1, v = n;
+    while (v >= 1024 && i < 3) { v /= 1024; i++; }
+    return v.toFixed(i === 0 ? 0 : 1) + ' ' + u[i];
+  }
+
+  function fmtDate(ft) {
+    var t = parseInt(ft, 10);
+    if (!t) return '';
+    var d = new Date((t / 10000) - 11644473600000);
+    var pad = function(n) { return String(n).padStart(2,'0'); };
+    var time = pad(d.getHours()) + ':' + pad(d.getMinutes());
+    var now = new Date();
+    if (d.toDateString() === now.toDateString()) return '今天 ' + time;
+    var y = new Date(now); y.setDate(y.getDate()-1);
+    if (d.toDateString() === y.toDateString()) return '昨天 ' + time;
+    return d.getFullYear() + '-' + pad(d.getMonth()+1) + '-' + pad(d.getDate());
+  }
+
+  function esc(s) {
+    return String(s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;');
+  }
+
+  // ---- Drive detection ----
+  function detectDrives() {
+    var drives = [];
+    for (var i = 65; i <= 90; i++) { drives.push(String.fromCharCode(i)); }
+    var found = [];
+    var pending = drives.length;
+
+    drives.forEach(function(letter) {
+      fetch('/?search=' + letter + ':%5C&json=1&count=1')
+        .then(function(r) { return r.json(); })
+        .then(function(d) {
+          if (d.totalResults > 0) found.push({ letter: letter, count: d.totalResults });
+        })
+        .catch(function() {})
+        .finally(function() {
+          pending--;
+          if (pending === 0) renderDrives(found);
+        });
+    });
+  }
+
+  function renderDrives(drives) {
+    drives.sort(function(a, b) { return a.letter.localeCompare(b.letter); });
+    var maxCount = Math.max.apply(null, drives.map(function(d) { return d.count; }));
+    var html = '';
+    drives.forEach(function(d) {
+      var pct = maxCount > 0 ? (d.count / maxCount * 100) : 10;
+      var label = d.letter + ':';
+      var type = d.letter === 'C' ? '系统盘' : (d.count > 100000 ? '数据盘' : '磁盘');
+      html += '<a class="drive-card" href="browse.html?path=' + encodeURIComponent(d.letter + ':\\') + '" title="' + label + ' - ' + d.count.toLocaleString() + ' 个项目">' +
+        '<div class="d-icon">&#x1F4BD;</div>' +
+        '<div class="d-info"><div class="d-label">' + label + '</div>' +
+        '<div class="d-desc">' + d.count.toLocaleString() + ' 项 · ' + type + '</div></div>' +
+        '<div class="d-bar" style="width:' + pct + '%"></div>' +
+      '</a>';
+    });
+    if (!drives.length) html = '<div class="drive-card"><div class="d-info"><div class="d-label">未检测到磁盘</div></div></div>';
+    driveList.innerHTML = html;
+  }
+
+  // ---- Search ----
+  function clearSearch() {
+    isSearching = false;
+    searchQuery = ''; searchOffset = 0; searchTotal = 0;
+    statsEl.innerHTML = ''; listEl.innerHTML = ''; pageEl.innerHTML = '';
+    driveSection.style.display = '';
+  }
+
+  function showError(msg) { errorEl.innerHTML = '<div class="error-msg">⚠ ' + esc(msg) + '</div>'; }
+  function clearError() { errorEl.innerHTML = ''; }
+
+  function showStats(n) {
+    var pages = Math.max(1, Math.ceil(searchTotal / PER_PAGE));
+    var s = '<span>找到 <span class="num">' + n.toLocaleString() + '</span> 个结果</span>';
+    if (pages > 1) s += '<span>' + (Math.floor(searchOffset / PER_PAGE) + 1) + ' / ' + pages + ' 页</span>';
+    statsEl.innerHTML = s;
+  }
+
+  function showResults(items) {
+    if (!items.length) {
+      listEl.innerHTML = '<div class="placeholder"><div class="icon">&#x1F50E;</div><h3>没有找到结果</h3><p>试试其他关键词吧</p></div>';
+      return;
+    }
+    var html = '<ul class="results">';
+    items.forEach(function(item) {
+      var ic = getIcon(item.name, item.type);
+      var fullPath = (item.path ? item.path + '\\' : '') + item.name;
+      html += '<li class="result-item" data-path="' + esc(fullPath) + '" data-type="' + item.type + '">' +
+        '<span class="r-icon ' + ic.cls + '">' + ic.c + '</span>' +
+        '<div class="r-info">' +
+          '<div class="r-name">' + esc(item.name) + '</div>' +
+          (item.path ? '<div class="r-path">' + esc(item.path).replace(/\\/g,' <span class="sep">›</span> ') + '</div>' : '') +
+        '</div>' +
+        '<div class="r-meta">' +
+          (item.size ? '<span class="r-size">' + fmtSize(item.size) + '</span>' : '') +
+          (item.date_modified ? '<span class="r-date">' + fmtDate(item.date_modified) + '</span>' : '') +
+        '</div>' +
+      '</li>';
+    });
+    html += '</ul>';
+    listEl.innerHTML = html;
+
+    // Click handlers — navigate folders to browse.html
+    var items_ = listEl.querySelectorAll('.result-item');
+    items_.forEach(function(el) {
+      el.addEventListener('click', function() {
+        var p = el.getAttribute('data-path');
+        var t = el.getAttribute('data-type');
+        if (t === 'folder' && p) {
+          window.location.href = 'browse.html?path=' + encodeURIComponent(p);
+        }
+      });
+    });
+  }
+
+  function showPagination() {
+    var pages = Math.max(1, Math.ceil(searchTotal / PER_PAGE));
+    if (pages <= 1) { pageEl.innerHTML = ''; return; }
+    var cur = Math.floor(searchOffset / PER_PAGE) + 1;
+    pageEl.innerHTML =
+      '<button id="btnPrev"' + (searchOffset === 0 ? ' disabled' : '') + '>← 上一页</button>' +
+      '<span class="page-num">' + cur + ' / ' + pages + '</span>' +
+      '<button id="btnNext"' + (searchOffset + PER_PAGE >= searchTotal ? ' disabled' : '') + '>下一页 →</button>';
+    document.getElementById('btnPrev').addEventListener('click', function() { goPage(-1); });
+    document.getElementById('btnNext').addEventListener('click', function() { goPage(1); });
+  }
+
+  function buildUrl(q, off) {
+    return '/?search=' + encodeURIComponent(q) +
+      '&json=1&count=' + PER_PAGE + '&offset=' + off +
+      '&path_column=1&size_column=1&date_modified_column=1';
+  }
+
+  function doSearch(q, off) {
+    if (aborter) aborter.abort();
+    if (!q.trim()) { clearSearch(); return; }
+
+    var ctrl = new AbortController();
+    aborter = ctrl;
+    isSearching = true;
+    clearError();
+    sIcon.textContent = '⏳';
+    listEl.innerHTML = '<div class="placeholder"><div class="spinner"></div><div style="margin-top:8px;font-size:13px;color:var(--text3)">搜索中...</div></div>';
+    statsEl.innerHTML = ''; pageEl.innerHTML = '';
+    driveSection.style.display = 'none';
+
+    fetch(buildUrl(q, off), { signal: ctrl.signal })
+      .then(function(r) { if (!r.ok) throw new Error('HTTP ' + r.status); return r.json(); })
+      .then(function(data) {
+        if (ctrl.signal.aborted) return;
+        searchQuery = q; searchOffset = off; searchTotal = data.totalResults || 0;
+        clearError();
+        showStats(searchTotal);
+        showResults(data.results || []);
+        showPagination();
+      })
+      .catch(function(e) {
+        if (e.name === 'AbortError') return;
+        showError(e.message); statsEl.innerHTML = ''; listEl.innerHTML = ''; pageEl.innerHTML = '';
+      })
+      .finally(function() {
+        if (aborter === ctrl) { sIcon.textContent = '\u{1F50D}'; }
+      });
+  }
+
+  function goPage(dir) {
+    var newOff = Math.max(0, searchOffset + dir * PER_PAGE);
+    doSearch(searchQuery, newOff);
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+  }
+
+  // ---- Events ----
+  input.addEventListener('input', function() {
+    var val = input.value;
+    if (val === lastVal) return;
+    lastVal = val;
+    clearTimeout(searchTimer);
+    searchTimer = setTimeout(function() { doSearch(val, 0); }, 200);
+  });
+  input.addEventListener('keydown', function(e) {
+    if (e.key === 'Escape') { input.value = ''; lastVal = ''; clearSearch(); }
+  });
+
+  // Clear search when input is emptied via Escape or backspace-all
+  input.addEventListener('input', function() {
+    if (input.value === '' && isSearching) clearSearch();
+  });
+
+  window.addEventListener('keydown', function(e) {
+    if ((e.ctrlKey || e.metaKey) && e.key === 'k') { e.preventDefault(); input.focus(); input.select(); }
+  });
+
+  // ---- Init ----
+  detectDrives();
+})();
+</script>
+</body>
+</html>
